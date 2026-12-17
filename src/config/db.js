@@ -1,3 +1,4 @@
+
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
 
@@ -13,7 +14,12 @@ const db = mysql.createPool({
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,
-  charset: 'utf8mb4'
+  charset: 'utf8mb4',
+
+  // MySQL 8 authentication fix
+  ssl: undefined,
+  enableKeepAlive: true,
+  allowPublicKeyRetrieval: true
 });
 
 export default db;

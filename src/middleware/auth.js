@@ -45,6 +45,7 @@ export async function authenticate(req, res, next) {
         u.name,
         u.email,
         u.designation,
+        u.role_id,
         r.name AS role,
         r.label AS role_label
 
@@ -93,7 +94,7 @@ export function authorize(...roles) {
       return res.status(403).json({
         success: false,
         code: 'PERMISSION_DENIED',
-        message: 'You do not have permission to perform this action.',
+        message: 'Permission denied.',
       });
     }
 

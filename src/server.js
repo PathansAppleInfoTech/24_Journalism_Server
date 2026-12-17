@@ -8,7 +8,19 @@ import rateLimit from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
 
 import db from './config/db.js';
+import { UPLOAD_DIR } from './config/uploadPaths.js';
+
 import authRoutes from './routes/authRoutes.js';
+import adminRoutes from './routes/adminRoutes.js';
+import publicArticleRoutes from './routes/publicArticleRoutes.js';
+import publicStoryRoutes from './routes/publicStoryRoutes.js';
+import publicAdvertisementRoutes from './routes/publicAdvertisementRoutes.js';
+import publicCommentRoutes from './routes/publicCommentRoutes.js';
+import publicContactRoutes from './routes/publicContactRoutes.js';
+import publicSiteSettingsRoutes from './routes/publicSiteSettingsRoutes.js';
+import publicReaderPollRoutes from './routes/publicReaderPollRoutes.js';
+import publicCategoryRoutes from './routes/publicCategoryRoutes.js';
+import publicArticleAnalyticsRoutes from './routes/publicArticleAnalyticsRoutes.js';
 
 const app = express();
 
@@ -16,10 +28,14 @@ const allowedOrigins = (
   process.env.CLIENT_URL || 'http://localhost:5173'
 )
   .split(',')
-  .map(origin => origin.trim())
+  .map((origin) => origin.trim())
   .filter(Boolean);
 
-app.use(helmet());
+app.use(helmet({
+  crossOriginResourcePolicy: {
+    policy: 'cross-origin',
+  },
+}));
 
 app.use(cors({
   origin: (origin, callback) => {
@@ -34,7 +50,7 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'X-Requested-With'],
 }));
 
-// Protect cookie-authenticated state-changing requests.
+// Validate browser origin for state-changing requests.
 app.use((req, res, next) => {
   const unsafeMethods = ['POST', 'PUT', 'PATCH', 'DELETE'];
   const origin = req.get('origin');
@@ -55,11 +71,19 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true }));
-
-// Parse HttpOnly cookies.
 app.use(cookieParser());
 
-// General API rate limiter.
+// Uploaded media.
+app.use(
+  '/uploads',
+  express.static(UPLOAD_DIR, {
+    etag: true,
+    maxAge: '7d',
+    immutable: true,
+  })
+);
+
+// General API rate limit.
 app.use('/api', rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 300,
@@ -67,7 +91,7 @@ app.use('/api', rateLimit({
   legacyHeaders: false,
 }));
 
-// Health check.
+// Health.
 app.get('/api/health', async (req, res, next) => {
   try {
     await db.query('SELECT 1');
@@ -85,6 +109,21 @@ app.get('/api/health', async (req, res, next) => {
 
 // Authentication.
 app.use('/api/auth', authRoutes);
+
+// Public APIs.
+app.use('/api/articles', publicArticleRoutes);
+app.use('/api/stories', publicStoryRoutes);
+app.use('/api/advertisements', publicAdvertisementRoutes);
+app.use('/api/comments', publicCommentRoutes);
+app.use('/api/contact', publicContactRoutes);
+app.use('/api/settings', publicSiteSettingsRoutes);
+app.use('/api/reader-poll', publicReaderPollRoutes);
+app.use('/api/categories', publicCategoryRoutes);
+app.use('/api/article-analytics', publicArticleAnalyticsRoutes);
+
+
+// Protected admin APIs.
+app.use('/api/admin', adminRoutes);
 
 // Not found.
 app.use((req, res) => {
