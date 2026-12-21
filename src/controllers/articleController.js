@@ -804,14 +804,23 @@ export const updateArticle = asyncHandler(async (req, res) => {
 
     if (!article) return;
 
-    const enablesPublishingFeature = [
+    // Require publishing permission only when enabling a feature that is
+    // currently disabled. Existing enabled features can remain unchanged.
+    const publishingFeatureFields = [
         'is_featured',
         'is_breaking',
         'is_trending',
-    ].some((field) => parseBoolean(req.body[field]) === true);
+    ];
+
+    const enablesNewPublishingFeature = publishingFeatureFields.some(
+        (field) =>
+            Object.hasOwn(req.body, field) &&
+            parseBoolean(req.body[field]) === true &&
+            parseBoolean(article[field]) !== true
+    );
 
     if (
-        enablesPublishingFeature &&
+        enablesNewPublishingFeature &&
         !(await hasPermission(req.user, 'articles.publish'))
     ) {
         return res.status(403).json({
@@ -820,12 +829,8 @@ export const updateArticle = asyncHandler(async (req, res) => {
         });
     }
 
-    if (['published', 'scheduled', 'archived'].includes(article.status)) {
-        return res.status(409).json({
-            success: false,
-            message: 'This article cannot be edited in its current status.',
-        });
-    }
+    // Draft, in-review, rejected, scheduled, published and archived articles
+    // can be edited by a user who passes validateArticleTarget().
 
     const updates = [];
     const values = [];
@@ -979,10 +984,10 @@ export const submitArticleForReview = asyncHandler(async (req, res) => {
 
     if (!article) return;
 
-    if (!['draft', 'rejected'].includes(article.status)) {
+    if (!['draft', 'rejected', 'archived'].includes(article.status)) {
         return res.status(409).json({
             success: false,
-            message: 'Only draft or rejected articles can be submitted for review.',
+            message: 'Only draft, rejected or archived articles can be submitted for review.',
         });
     }
 
@@ -1031,6 +1036,7 @@ export const reviewArticle = asyncHandler(async (req, res) => {
             message: error.message,
         });
     }
+
     if (!id || !['approve', 'reject'].includes(decision)) {
         return res.status(400).json({
             success: false,
@@ -1136,13 +1142,6 @@ export const publishArticle = asyncHandler(async (req, res) => {
         });
     }
 
-    if (article.status === 'archived') {
-        return res.status(409).json({
-            success: false,
-            message: 'Archived articles cannot be published directly.',
-        });
-    }
-
     if (article.status === 'published') {
         return res.status(409).json({
             success: false,
@@ -1210,16 +1209,17 @@ export const scheduleArticle = asyncHandler(async (req, res) => {
         });
     }
 
-    if (article.status === 'archived' || article.status === 'published') {
+    if (article.status === 'published') {
         return res.status(409).json({
             success: false,
             message: 'This article cannot be scheduled in its current status.',
         });
     }
-    if (!['draft', 'rejected'].includes(article.status)) {
+
+    if (!['draft', 'rejected', 'archived'].includes(article.status)) {
         return res.status(409).json({
             success: false,
-            message: 'Only draft or rejected articles can be scheduled.',
+            message: 'Only draft, rejected or archived articles can be scheduled.',
         });
     }
 
