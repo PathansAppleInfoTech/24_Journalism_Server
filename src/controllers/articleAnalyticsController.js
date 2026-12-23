@@ -131,37 +131,64 @@ const getVisitorHash = (req, res) => {
 */
 
 export const recordArticleView = async (req, res) => {
+  let connection;
+
   try {
     const articleId = parseId(req.body?.article_id);
 
     if (!articleId) {
-      return sendError(res, 400, 'A valid article_id is required.');
+      return sendError(
+        res,
+        400,
+        'A valid article_id is required.'
+      );
     }
 
     const visitorHash = getVisitorHash(req, res);
 
-    const referrer = cleanText(req.get('referer') || '')
-      .slice(0, 255) || null;
+    const referrer = cleanText(
+      req.get('referer') || ''
+    ).slice(0, 255) || null;
 
-    const [result] = await pool.execute(
+    connection = await pool.getConnection();
+
+    await connection.beginTransaction();
+
+    // Check published article.
+    const [articles] = await connection.execute(
       `
-        INSERT INTO article_views (
+        SELECT id
+        FROM articles
+        WHERE id = ?
+          AND status = 'published'
+          AND published_at IS NOT NULL
+          AND published_at <= NOW()
+        LIMIT 1
+      `,
+      [articleId]
+    );
+
+    if (!articles.length) {
+      await connection.rollback();
+
+      return sendError(
+        res,
+        404,
+        'Published article not found.'
+      );
+    }
+
+    // Insert only if this visitor has not viewed
+    // this article previously.
+    const [result] = await connection.execute(
+      `
+        INSERT IGNORE INTO article_views (
           visitor_hash,
           referrer,
           viewed_at,
           article_id
         )
-        SELECT
-          ?,
-          ?,
-          NOW(),
-          a.id
-        FROM articles a
-        WHERE a.id = ?
-          AND a.status = 'published'
-          AND a.published_at IS NOT NULL
-          AND a.published_at <= NOW()
-        LIMIT 1
+        VALUES (?, ?, NOW(), ?)
       `,
       [
         visitorHash,
@@ -170,19 +197,39 @@ export const recordArticleView = async (req, res) => {
       ]
     );
 
-    if (result.affectedRows === 0) {
-      return sendError(res, 404, 'Published article not found.');
+    const isNewView = result.affectedRows === 1;
+
+    // Increment the article count ONLY for a new view.
+    if (isNewView) {
+      await connection.execute(
+        `
+          UPDATE articles
+          SET views_count = views_count + 1
+          WHERE id = ?
+        `,
+        [articleId]
+      );
     }
 
-    return res.status(201).json({
+    await connection.commit();
+
+    return res.status(isNewView ? 201 : 200).json({
       success: true,
-      message: 'Article view recorded.',
+      message: isNewView
+        ? 'Article view recorded.'
+        : 'This visitor has already viewed this article.',
       data: {
         article_id: articleId,
-        tracked: true
+        tracked: isNewView,
+        already_viewed: !isNewView
       }
     });
+
   } catch (error) {
+    if (connection) {
+      await connection.rollback();
+    }
+
     console.error('Record article view error:', error);
 
     return sendError(
@@ -190,6 +237,11 @@ export const recordArticleView = async (req, res) => {
       500,
       'Unable to record article view.'
     );
+
+  } finally {
+    if (connection) {
+      connection.release();
+    }
   }
 };
 

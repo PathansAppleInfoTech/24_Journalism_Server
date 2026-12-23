@@ -1450,21 +1450,26 @@ export const getPublicArticle = asyncHandler(async (req, res) => {
     }
 
     const [existing] = await db.query(
-        `SELECT a.id
-   FROM articles a
-   WHERE a.slug = ?
-     AND a.status = 'published'
-     AND (a.published_at IS NULL OR a.published_at <= NOW())
-     AND (
-       a.category_id IS NULL
-       OR EXISTS (
-         SELECT 1
-         FROM categories c
-         WHERE c.id = a.category_id
-           AND c.is_active = 1
-       )
-     )
-   LIMIT 1`,
+        `
+        SELECT a.id
+        FROM articles a
+        WHERE a.slug = ?
+          AND a.status = 'published'
+          AND (
+            a.published_at IS NULL
+            OR a.published_at <= NOW()
+          )
+          AND (
+            a.category_id IS NULL
+            OR EXISTS (
+                SELECT 1
+                FROM categories c
+                WHERE c.id = a.category_id
+                  AND c.is_active = 1
+            )
+          )
+        LIMIT 1
+        `,
         [slug]
     );
 
@@ -1475,10 +1480,9 @@ export const getPublicArticle = asyncHandler(async (req, res) => {
         });
     }
 
-    await db.query(
-        'UPDATE articles SET views_count = views_count + 1 WHERE id = ?',
-        [existing[0].id]
-    );
+    // Fetch article without incrementing views_count.
+    // View counting is handled exclusively by
+    // the article analytics POST endpoint.
 
     const article = await findArticle(existing[0].id);
 
@@ -1491,7 +1495,7 @@ export const getPublicArticle = asyncHandler(async (req, res) => {
 
     const tags = await getTagsForArticle(article.id);
 
-    res.json({
+    return res.json({
         success: true,
         article: {
             ...parseArticleContent(article),
