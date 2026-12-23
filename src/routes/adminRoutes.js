@@ -89,7 +89,7 @@ router.use('/tags', tagRoutes);
 router.use('/media', mediaRoutes);
 
 // Article tags must be mounted before general article routes.
-router.use('/articles', articleTagRoutes);
+router.use('/article-tags', articleTagRoutes);
 
 // Article management.
 router.use('/articles', articleRoutes);
