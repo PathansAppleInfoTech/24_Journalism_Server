@@ -2,6 +2,22 @@ import db from '../config/db.js';
 import { createUniqueSlug } from '../utils/slug.js';
 import { logActivity } from '../services/activityService.js';
 
+
+function normalizeArticleSlug(value) {
+    if (typeof value !== 'string') {
+        return '';
+    }
+
+    return value
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 180);
+}
+
 const asyncHandler = (fn) => (req, res, next) =>
     Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -711,12 +727,25 @@ export const createArticle = asyncHandler(async (req, res) => {
         });
     }
 
+    const rawSlug =
+        typeof req.body.slug === 'string' && req.body.slug.trim()
+            ? req.body.slug
+            : title;
+
+    const slugSource = normalizeArticleSlug(rawSlug);
+
+    if (!slugSource) {
+        return res.status(400).json({
+            success: false,
+            message: 'Please enter a valid English or Manglish URL slug for this article.',
+        });
+    }
+
     const slug = await createUniqueSlug(
         db,
         'articles',
-        title
+        slugSource
     );
-
     const [result] = await db.query(
         `INSERT INTO articles (
       title,
@@ -860,6 +889,26 @@ export const updateArticle = asyncHandler(async (req, res) => {
                 updates.push(`${field} = ?`);
                 values.push(value);
             }
+        }
+
+        if (Object.hasOwn(req.body, 'slug')) {
+            const slugSource = normalizeArticleSlug(req.body.slug);
+
+            if (!slugSource) {
+                throw new Error(
+                    'Please enter a valid English or Manglish URL slug.'
+                );
+            }
+
+            const slug = await createUniqueSlug(
+                db,
+                'articles',
+                slugSource,
+                id
+            );
+
+            updates.push('slug = ?');
+            values.push(slug);
         }
 
         if (
