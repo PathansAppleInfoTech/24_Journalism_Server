@@ -4,7 +4,7 @@ import {
   getPublicCategories,
   getPublicNavigationCategories,
   getPublicCategoryBySlug
-} from '../controllers/publicCategoryController.js';
+} from '../controllers/categoryController.js';
 
 const router = Router();
 

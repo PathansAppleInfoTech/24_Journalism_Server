@@ -1469,10 +1469,55 @@ export const getPublicArticles = asyncHandler(async (req, res) => {
         [...params, limit, offset]
     );
 
+    // Fetch tags for all articles on the current page.
+    const articleIds = rows
+        .map((article) => Number(article.id))
+        .filter((id) => Number.isSafeInteger(id) && id > 0);
+
+    const tagsByArticle = new Map();
+
+    if (articleIds.length) {
+        const placeholders = articleIds.map(() => '?').join(',');
+
+        const [articleTagRows] = await db.query(
+            `SELECT
+       at.article_id,
+       t.id,
+       t.name,
+       t.slug
+
+     FROM article_tags at
+
+     INNER JOIN tags t
+       ON t.id = at.tag_id
+
+     WHERE at.article_id IN (${placeholders})
+
+     ORDER BY t.name ASC`,
+            articleIds
+        );
+
+        for (const tag of articleTagRows) {
+            const articleId = Number(tag.article_id);
+
+            if (!tagsByArticle.has(articleId)) {
+                tagsByArticle.set(articleId, []);
+            }
+
+            tagsByArticle.get(articleId).push({
+                id: tag.id,
+                name: tag.name,
+                slug: tag.slug,
+            });
+        }
+    }
     res.json({
         success: true,
         items: rows.map((article) => ({
             ...article,
+
+            tags: tagsByArticle.get(Number(article.id)) || [],
+
             is_featured: Boolean(article.is_featured),
             is_breaking: Boolean(article.is_breaking),
             is_trending: Boolean(article.is_trending),
