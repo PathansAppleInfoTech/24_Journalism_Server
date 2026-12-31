@@ -42,10 +42,10 @@ export const getTags = asyncHandler(async (req, res) => {
 
   const limit = Math.min(
     100,
-    Math.max(1, Number.parseInt(req.query.limit, 10) || 20)
+    Math.max(1, Number.parseInt(req.query.limit, 10) || 50)
   );
 
-  const search = String(req.query.search || '').trim();
+  const search = String(req.query.search || "").trim();
 
   const conditions = [];
   const params = [];

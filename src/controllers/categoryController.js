@@ -83,6 +83,7 @@ async function validateCategoryImage(mediaId) {
 // ============================================
 
 export const getCategories = asyncHandler(async (req, res) => {
+
     const page = Math.max(
         1,
         Number.parseInt(req.query.page, 10) || 1
@@ -90,10 +91,10 @@ export const getCategories = asyncHandler(async (req, res) => {
 
     const limit = Math.min(
         100,
-        Math.max(1, Number.parseInt(req.query.limit, 10) || 20)
+        Math.max(1, Number.parseInt(req.query.limit, 10) || 50)
     );
 
-    const search = String(req.query.search || '').trim();
+    const search = String(req.query.search || "").trim();
     const status = String(req.query.status || 'all');
 
     if (!['all', 'active', 'inactive'].includes(status)) {
