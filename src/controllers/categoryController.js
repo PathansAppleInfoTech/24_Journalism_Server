@@ -82,7 +82,19 @@ async function validateCategoryImage(mediaId) {
 // GET CATEGORIES
 // ============================================
 
+// ============================================
+// GET CATEGORIES
+// Supports:
+// /admin/categories?page=1&limit=50
+// /admin/categories?search=kerala&page=1&limit=50
+// /admin/categories?all=1
+// ============================================
+
 export const getCategories = asyncHandler(async (req, res) => {
+
+    const fetchAll =
+        req.query.all === "1" ||
+        req.query.all === "true";
 
     const page = Math.max(
         1,
@@ -91,16 +103,19 @@ export const getCategories = asyncHandler(async (req, res) => {
 
     const limit = Math.min(
         100,
-        Math.max(1, Number.parseInt(req.query.limit, 10) || 50)
+        Math.max(
+            1,
+            Number.parseInt(req.query.limit, 10) || 50
+        )
     );
 
     const search = String(req.query.search || "").trim();
-    const status = String(req.query.status || 'all');
+    const status = String(req.query.status || "all");
 
-    if (!['all', 'active', 'inactive'].includes(status)) {
+    if (!["all", "active", "inactive"].includes(status)) {
         return res.status(400).json({
             success: false,
-            message: 'Invalid category status filter.',
+            message: "Invalid category status filter.",
         });
     }
 
@@ -109,22 +124,23 @@ export const getCategories = asyncHandler(async (req, res) => {
 
     if (search) {
         conditions.push(
-            '(c.name LIKE ? OR c.slug LIKE ? OR c.description LIKE ?)'
+            "(c.name LIKE ? OR c.slug LIKE ? OR c.description LIKE ?)"
         );
 
         const term = `%${search}%`;
+
         params.push(term, term, term);
     }
 
-    if (status === 'active') {
-        conditions.push('c.is_active = 1');
-    } else if (status === 'inactive') {
-        conditions.push('c.is_active = 0');
+    if (status === "active") {
+        conditions.push("c.is_active = 1");
+    } else if (status === "inactive") {
+        conditions.push("c.is_active = 0");
     }
 
     const where = conditions.length
-        ? `WHERE ${conditions.join(' AND ')}`
-        : '';
+        ? `WHERE ${conditions.join(" AND ")}`
+        : "";
 
     const [countRows] = await db.query(
         `SELECT COUNT(*) AS total
@@ -136,44 +152,57 @@ export const getCategories = asyncHandler(async (req, res) => {
     const total = Number(countRows[0]?.total || 0);
     const offset = (page - 1) * limit;
 
-    const [rows] = await db.query(
-        `SELECT
+    const selectQuery = `
+    SELECT
       c.*,
       m.url AS image_url,
 
-      (SELECT COUNT(*)
-       FROM articles a
-       WHERE a.category_id = c.id) AS article_count,
+      (
+        SELECT COUNT(*)
+        FROM articles a
+        WHERE a.category_id = c.id
+      ) AS article_count,
 
-      (SELECT COUNT(*)
-       FROM articles a
-       WHERE a.category_id = c.id
-         AND a.status = 'published') AS published_article_count
+      (
+        SELECT COUNT(*)
+        FROM articles a
+        WHERE a.category_id = c.id
+          AND a.status = 'published'
+      ) AS published_article_count
 
     FROM categories c
 
-    LEFT JOIN media m ON m.id = c.image_media_id
+    LEFT JOIN media m
+      ON m.id = c.image_media_id
 
     ${where}
 
     ORDER BY c.sort_order ASC, c.name ASC
+  `;
 
-    LIMIT ? OFFSET ?`,
-        [...params, limit, offset]
-    );
+    const [rows] = fetchAll
+        ? await db.query(selectQuery, params)
+        : await db.query(
+            `${selectQuery} LIMIT ? OFFSET ?`,
+            [...params, limit, offset]
+        );
 
     res.json({
         success: true,
+
         categories: rows.map((category) => ({
             ...category,
             is_active: Boolean(category.is_active),
             show_in_nav: Boolean(category.show_in_nav),
         })),
+
         pagination: {
-            page,
-            limit,
+            page: fetchAll ? 1 : page,
+            limit: fetchAll ? Math.max(total, 1) : limit,
             total,
-            totalPages: Math.ceil(total / limit),
+            totalPages: fetchAll
+                ? 1
+                : Math.ceil(total / limit),
         },
     });
 });

@@ -34,7 +34,19 @@ async function findTag(id) {
 // GET TAGS
 // ============================================
 
+// ============================================
+// GET TAGS
+// Supports:
+// /admin/tags?page=1&limit=50
+// /admin/tags?search=kerala&page=1&limit=50
+// /admin/tags?all=1
+// ============================================
+
 export const getTags = asyncHandler(async (req, res) => {
+  const fetchAll =
+    req.query.all === "1" ||
+    req.query.all === "true";
+
   const page = Math.max(
     1,
     Number.parseInt(req.query.page, 10) || 1
@@ -42,7 +54,10 @@ export const getTags = asyncHandler(async (req, res) => {
 
   const limit = Math.min(
     100,
-    Math.max(1, Number.parseInt(req.query.limit, 10) || 50)
+    Math.max(
+      1,
+      Number.parseInt(req.query.limit, 10) || 50
+    )
   );
 
   const search = String(req.query.search || "").trim();
@@ -51,15 +66,17 @@ export const getTags = asyncHandler(async (req, res) => {
   const params = [];
 
   if (search) {
-    conditions.push('(t.name LIKE ? OR t.slug LIKE ?)');
+    conditions.push(
+      "(t.name LIKE ? OR t.slug LIKE ?)"
+    );
 
     const term = `%${search}%`;
     params.push(term, term);
   }
 
   const where = conditions.length
-    ? `WHERE ${conditions.join(' AND ')}`
-    : '';
+    ? `WHERE ${conditions.join(" AND ")}`
+    : "";
 
   const [countRows] = await db.query(
     `SELECT COUNT(*) AS total
@@ -71,34 +88,44 @@ export const getTags = asyncHandler(async (req, res) => {
   const total = Number(countRows[0]?.total || 0);
   const offset = (page - 1) * limit;
 
-  const [rows] = await db.query(
-    `SELECT
+  const selectQuery = `
+    SELECT
       t.id,
       t.name,
       t.slug,
 
-      (SELECT COUNT(*)
-       FROM article_tags at
-       WHERE at.tag_id = t.id) AS article_count
+      (
+        SELECT COUNT(*)
+        FROM article_tags at
+        WHERE at.tag_id = t.id
+      ) AS article_count
 
     FROM tags t
 
     ${where}
 
     ORDER BY t.name ASC, t.id DESC
+  `;
 
-    LIMIT ? OFFSET ?`,
-    [...params, limit, offset]
-  );
+  const [rows] = fetchAll
+    ? await db.query(selectQuery, params)
+    : await db.query(
+      `${selectQuery} LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
 
   res.json({
     success: true,
+
     tags: rows,
+
     pagination: {
-      page,
-      limit,
+      page: fetchAll ? 1 : page,
+      limit: fetchAll ? Math.max(total, 1) : limit,
       total,
-      totalPages: Math.ceil(total / limit),
+      totalPages: fetchAll
+        ? 1
+        : Math.ceil(total / limit),
     },
   });
 });
