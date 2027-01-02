@@ -423,12 +423,18 @@ export const getArticles = asyncHandler(async (req, res) => {
 
     const search = String(req.query.search || '').trim();
     const status = String(req.query.status || 'all');
+
     const categoryId = req.query.category_id
         ? validId(req.query.category_id)
         : null;
+
     const authorId = req.query.author_id
         ? validId(req.query.author_id)
         : null;
+
+    // ==========================================
+    // VALIDATE STATUS
+    // ==========================================
 
     if (!['all', ...allowedStatuses].includes(status)) {
         return res.status(400).json({
@@ -436,6 +442,10 @@ export const getArticles = asyncHandler(async (req, res) => {
             message: 'Invalid article status filter.',
         });
     }
+
+    // ==========================================
+    // VALIDATE CATEGORY AND AUTHOR
+    // ==========================================
 
     if (
         (req.query.category_id && !categoryId) ||
@@ -447,14 +457,45 @@ export const getArticles = asyncHandler(async (req, res) => {
         });
     }
 
+    // ==========================================
+    // FEATURED / BREAKING / TRENDING FILTERS
+    // ==========================================
+
+    const flagFilters = [
+        ['featured', 'is_featured'],
+        ['breaking', 'is_breaking'],
+        ['trending', 'is_trending'],
+    ];
+
+    for (const [queryKey] of flagFilters) {
+        const value = req.query[queryKey];
+
+        if (value === undefined) continue;
+
+        const normalized = String(value).toLowerCase();
+
+        if (!['1', '0', 'true', 'false'].includes(normalized)) {
+            return res.status(400).json({
+                success: false,
+                message: `Invalid ${queryKey} filter.`,
+            });
+        }
+    }
+
+    // ==========================================
+    // BUILD QUERY CONDITIONS
+    // ==========================================
+
     const conditions = [];
     const params = [];
 
+    // Status filter
     if (status !== 'all') {
         conditions.push('a.status = ?');
         params.push(status);
     }
 
+    // Search filter
     if (search) {
         conditions.push(
             '(a.title LIKE ? OR a.subtitle LIKE ? OR a.excerpt LIKE ? OR a.slug LIKE ?)'
@@ -464,29 +505,53 @@ export const getArticles = asyncHandler(async (req, res) => {
         params.push(term, term, term, term);
     }
 
+    // Category filter
     if (categoryId) {
         conditions.push('a.category_id = ?');
         params.push(categoryId);
     }
 
+    // Author filter
     if (authorId) {
         conditions.push('a.author_id = ?');
         params.push(authorId);
+    }
+
+    // Featured / Breaking / Trending filters
+    for (const [queryKey, column] of flagFilters) {
+        const value = req.query[queryKey];
+
+        if (value === undefined) continue;
+
+        const enabled = ['1', 'true'].includes(
+            String(value).toLowerCase()
+        );
+
+        conditions.push(`a.${column} = ?`);
+        params.push(enabled ? 1 : 0);
     }
 
     const where = conditions.length
         ? `WHERE ${conditions.join(' AND ')}`
         : '';
 
+    // ==========================================
+    // TOTAL COUNT
+    // ==========================================
+
     const [countRows] = await db.query(
         `SELECT COUNT(*) AS total
-     FROM articles a
-     ${where}`,
+         FROM articles a
+         ${where}`,
         params
     );
 
     const total = Number(countRows[0]?.total || 0);
     const offset = (page - 1) * limit;
+
+    // ==========================================
+    // SORTING
+    // ==========================================
 
     const sortOptions = {
         recent: 'a.updated_at DESC, a.id DESC',
@@ -497,71 +562,83 @@ export const getArticles = asyncHandler(async (req, res) => {
 
     const sort = sortOptions[req.query.sort] || sortOptions.recent;
 
+    // ==========================================
+    // FETCH ARTICLES
+    // ==========================================
+
     const [rows] = await db.query(
         `SELECT
-      a.id,
-      a.title,
-      a.slug,
-      a.subtitle,
-      a.excerpt,
-      a.status,
-      a.is_featured,
-      a.is_breaking,
-      a.is_trending,
-      a.views_count,
-      a.published_at,
-      a.scheduled_at,
-      a.review_note,
-      a.created_at,
-      a.updated_at,
-      a.category_id,
-      a.author_id,
-      a.editor_id,
-      a.featured_image_id,
+            a.id,
+            a.title,
+            a.slug,
+            a.subtitle,
+            a.excerpt,
+            a.status,
+            a.is_featured,
+            a.is_breaking,
+            a.is_trending,
+            a.views_count,
+            a.published_at,
+            a.scheduled_at,
+            a.review_note,
+            a.created_at,
+            a.updated_at,
+            a.category_id,
+            a.author_id,
+            a.editor_id,
+            a.featured_image_id,
 
-      c.name AS category_name,
-      c.slug AS category_slug,
+            c.name AS category_name,
+            c.slug AS category_slug,
 
-      author.name AS author_name,
-      editor.name AS editor_name,
+            author.name AS author_name,
+            editor.name AS editor_name,
 
-      media.url AS featured_image_url,
-      media.thumb_url AS featured_image_thumb_url,
+            media.url AS featured_image_url,
+            media.thumb_url AS featured_image_thumb_url,
 
-      (SELECT COUNT(*)
-       FROM article_tags at
-       WHERE at.article_id = a.id) AS tag_count
+            (
+                SELECT COUNT(*)
+                FROM article_tags at
+                WHERE at.article_id = a.id
+            ) AS tag_count
 
-    FROM articles a
+        FROM articles a
 
-    LEFT JOIN categories c
-      ON c.id = a.category_id
+        LEFT JOIN categories c
+            ON c.id = a.category_id
 
-    LEFT JOIN users author
-      ON author.id = a.author_id
+        LEFT JOIN users author
+            ON author.id = a.author_id
 
-    LEFT JOIN users editor
-      ON editor.id = a.editor_id
+        LEFT JOIN users editor
+            ON editor.id = a.editor_id
 
-    LEFT JOIN media
-      ON media.id = a.featured_image_id
+        LEFT JOIN media
+            ON media.id = a.featured_image_id
 
-    ${where}
+        ${where}
 
-    ORDER BY ${sort}
+        ORDER BY ${sort}
 
-    LIMIT ? OFFSET ?`,
+        LIMIT ? OFFSET ?`,
         [...params, limit, offset]
     );
 
+    // ==========================================
+    // RESPONSE
+    // ==========================================
+
     res.json({
         success: true,
+
         articles: rows.map((article) => ({
             ...article,
             is_featured: Boolean(article.is_featured),
             is_breaking: Boolean(article.is_breaking),
             is_trending: Boolean(article.is_trending),
         })),
+
         pagination: {
             page,
             limit,
